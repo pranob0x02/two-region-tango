@@ -101,29 +101,37 @@ Run `make versions` and paste the output here after the first successful bootstr
 | Vault paths (M1) | `secret/data/tango/garage` (S3 creds), `secret/data/tango/umami` (APP_SECRET, 2FA key); AppRole `tango-eso` |
 | Namespaces (M1+) | `argocd`, `external-secrets`, `umami`, `database`, `observability`, `chaos-mesh` |
 | Node labels | `topology.kubernetes.io/region=region-{a,b}`, `topology.kubernetes.io/zone=region-{a,b}-{a,b}` |
-| Region ingress debug ports | `127.0.0.1:18080` → region-a Traefik, `127.0.0.1:18081` → region-b Traefik (Host-header routing; also makes `k3d-region-*-serverlb:80` reachable on `tango-net` for HAProxy) |
+| Region ingress debug ports | `127.0.0.1:18080` → region-a Traefik, `127.0.0.1:18081` → region-b Traefik (direct to Traefik; also makes `k3d-region-*-serverlb:80` reachable on `tango-net` for HAProxy) |
 
 ## Repository layout
 
+Modules (`platform/`, `apps/`) define what a component is; `clusters/<region>/`
+is thin composition (Argo CD Applications only). See ADR-0004.
+
 ```
 two-region-tango/
-├── Makefile                      # thin host lifecycle: init, up, down, status, smoke, hosts, versions
-├── .env.example                  # copied to .env by make init (secrets generated locally)
+├── Makefile                      # thin host lifecycle: init, up, down, status, smoke, vault, argocd, kubeconfig, k9s
+├── .env.example                  # copied to .env by make init (local secret zero + bootstrap inputs)
 ├── bootstrap/
 │   ├── k3d/                      # region-a.yaml, region-b.yaml
 │   ├── global/                   # docker-compose.yml (HAProxy + Garage + Vault), garage.toml.tmpl
 │   ├── haproxy/                  # haproxy.cfg (active-passive edge)
-│   ├── vault/                    # vault.hcl, eso-policy.hcl, bootstrap.sh (init/unseal/AppRole/ESO bootstrap)
+│   ├── vault/                    # vault.hcl, policies, bootstrap.sh (init/unseal/AppRole/ESO/Argo admin creds)
 │   └── argocd/                   # Argo CD Helm values + root-app-region-{a,b}.yaml
-├── clusters/
-│   ├── region-a/                 # child Applications: cert-manager, external-secrets, cnpg-operator, barman-cloud-plugin, vault-secrets, database, umami
-│   └── region-b/                 # child Application: umami (standby, replicas 0)
-├── platform/
-│   ├── database/region-a/        # CNPG Cluster pg-primary, ObjectStore garage-store, ScheduledBackup
-│   └── secrets/region-a/         # ClusterSecretStore vault + ExternalSecrets (garage-creds, umami-app)
+├── clusters/                     # COMPOSITION (thin Applications per region)
+│   ├── region-a/                 # cert-manager, external-secrets, cnpg-operator, barman-cloud-plugin,
+│   │                             #   vault-secrets, database, umami-db, umami (waves -5..2)
+│   └── region-b/                 # umami (standby, replicas 0) — M5 adds shared modules here
+├── platform/                     # REUSABLE MODULES
+│   ├── cert-manager/values.yaml
+│   ├── external-secrets/values.yaml
+│   ├── cnpg-operator/values.yaml
+│   ├── barman-cloud-plugin/values.yaml
+│   ├── vault-secrets/            # base/ + overlays/region-a (ClusterSecretStore + ExternalSecrets)
+│   ├── database/                 # base/ + overlays/region-a (CNPG Cluster, ObjectStore, ScheduledBackup)
+│   └── umami-db/                 # base/ + overlays/region-a (ESO kubernetes-provider cross-ns bridge)
 ├── apps/
-│   ├── base/umami/               # Deployment, Service, Ingress
-│   └── overlays/region-{a,b}/    # Kustomize overlays (replicas 2 / 0)
+│   └── umami/                    # base/ (Deployment, Service, Ingress) + overlays/region-{a,b}
 ├── chaos/                        # (M3) Chaos Mesh experiment manifests
 ├── load/k6/                      # (M2) ingest + read scenarios
 ├── docs/
@@ -151,4 +159,5 @@ two-region-tango/
 - [ADR-0001: Local two-region simulation over real cloud infrastructure](docs/adr/0001-local-simulation-over-cloud.md)
 - [ADR-0002: Umami on PostgreSQL with CloudNativePG and the Barman Cloud Plugin](docs/adr/0002-umami-postgres-cnpg-barman-plugin.md)
 - [ADR-0003: Vault + External Secrets Operator for runtime secrets](docs/adr/0003-vault-eso-approle.md)
+- [ADR-0004: Repository layout — component modules + thin per-region composition](docs/adr/0004-repo-layout-modules-and-composition.md)
 - [Module 1 execution brief](docs/modules/M1.md)

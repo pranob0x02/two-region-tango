@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://github.com/pranob0x02/two-region-tango.git
     targetRevision: main
-    path: platform/database/region-a
+    path: platform/database/overlays/region-a
   destination:
     server: https://kubernetes.default.svc
     namespace: database

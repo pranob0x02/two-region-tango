@@ -1,0 +1,3 @@
+# Helm values for the Barman Cloud Plugin module.
+# Defaults are fine for the lab; keep region-agnostic overrides here.
+{}

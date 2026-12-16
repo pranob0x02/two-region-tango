@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://github.com/pranob0x02/two-region-tango.git
     targetRevision: main
-    path: platform/secrets/umami-db
+    path: platform/umami-db/overlays/region-a
   destination:
     server: https://kubernetes.default.svc
     namespace: umami

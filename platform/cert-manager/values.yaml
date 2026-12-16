@@ -1,0 +1,6 @@
+# Helm values for the cert-manager module.
+# Referenced by clusters/<region>/cert-manager.yaml via Argo CD multi-source ($values/...).
+crds:
+  enabled: true
+startupapicheck:
+  enabled: false
