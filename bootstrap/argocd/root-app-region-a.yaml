@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-region-a
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/pranob0x02/two-region-tango.git
+    targetRevision: main
+    path: clusters/region-a
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

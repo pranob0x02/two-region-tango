@@ -1,0 +1,21 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage-store
+  namespace: database
+  labels:
+    app.kubernetes.io/part-of: two-region-tango
+spec:
+  configuration:
+    destinationPath: s3://cnpg-backups/
+    endpointURL: http://tango-garage:3900
+    s3Credentials:
+      accessKeyId:
+        name: garage-creds
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: garage-creds
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+  retentionPolicy: "7d"

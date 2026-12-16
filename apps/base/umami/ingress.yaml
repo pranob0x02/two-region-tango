@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: umami
+  labels:
+    app.kubernetes.io/name: umami
+    app.kubernetes.io/part-of: two-region-tango
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: umami.tango.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: umami
+                port:
+                  number: 3000

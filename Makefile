@@ -13,10 +13,11 @@ GARAGE_TOML := $(REPO_ROOT)/bootstrap/global/garage.toml
 NETWORK := tango-net
 CLUSTERS := region-a region-b
 INGRESS_PORTS := 18080 18081
-REQUIRED_TOOLS := docker k3d kubectl openssl curl
+REQUIRED_TOOLS := docker k3d kubectl helm openssl curl jq
 K9S_FLAGS ?= --all-namespaces
+ARGOCD_CHART_VERSION ?= 10.20.12
 
-.PHONY: help check-tools versions init up down status smoke hosts k9s-a k9s-b
+.PHONY: help check-tools versions init up down status smoke hosts vault-bootstrap vault-login argocd-up argocd-password root-apps k9s-a k9s-b
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "\nUsage:\n  make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -50,11 +51,22 @@ init: ## Create .env if missing, generate secrets, render bootstrap/global/garag
 			printf '%s=%s\n' "$$1" "$$2" >> "$$ENV_FILE"; \
 		fi; \
 	}; \
-	for key in GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN UMAMI_APP_SECRET; do \
+	for key in GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN GARAGE_S3_ACCESS_KEY_ID GARAGE_S3_SECRET_ACCESS_KEY; do \
 		val="$$(get_env "$$key")"; \
 		if [ -z "$$val" ] || [ "$$val" = "change-me" ]; then \
-			set_env "$$key" "$$(openssl rand -hex 32)"; \
+			if [ "$$key" = "GARAGE_S3_ACCESS_KEY_ID" ]; then \
+				set_env "$$key" "GK$$(openssl rand -hex 16)"; \
+			else \
+				set_env "$$key" "$$(openssl rand -hex 32)"; \
+			fi; \
 			echo "generated $$key"; \
+		fi; \
+	done; \
+	for kv in GARAGE_S3_REGION=garage GARAGE_S3_BUCKET=cnpg-backups; do \
+		key="$${kv%%=*}"; default="$${kv#*=}"; \
+		if [ -z "$$(get_env "$$key")" ]; then \
+			set_env "$$key" "$$default"; \
+			echo "set $$key=$$default"; \
 		fi; \
 	done; \
 	sed -e "s|__GARAGE_RPC_SECRET__|$$(get_env GARAGE_RPC_SECRET)|g" \
@@ -142,3 +154,39 @@ k9s-a: ## Open k9s against region-a (kubeconfig context k3d-region-a)
 k9s-b: ## Open k9s against region-b (kubeconfig context k3d-region-b)
 	@command -v k9s >/dev/null 2>&1 || { echo "ERROR: k9s not installed"; exit 1; }
 	@k9s --context k3d-region-b $(K9S_FLAGS)
+
+vault-bootstrap: init ## Init/unseal Vault, write secrets, configure AppRole + cluster bootstrap secrets
+	@ENV_FILE='$(ENV_FILE)' bash $(REPO_ROOT)/bootstrap/vault/bootstrap.sh
+
+vault-login: ## Show Vault UI URL and local login credentials
+	@printf "Vault UI: http://127.0.0.1:%s\n" "$$(grep -E '^VAULT_HOST_PORT=' $(ENV_FILE) | tail -n1 | cut -d= -f2- || echo 8200)"
+	@printf "  username: %s\n" "$$(grep -E '^VAULT_UI_USER=' $(ENV_FILE) | tail -n1 | cut -d= -f2- || echo admin)"
+	@printf "  password: %s\n" "$$(grep -E '^VAULT_UI_PASSWORD=' $(ENV_FILE) | tail -n1 | cut -d= -f2- || echo admin)"
+
+argocd-up: check-tools ## Install/upgrade Argo CD in both regions (Helm bootstrap)
+	@helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
+	@helm repo update argo >/dev/null
+	@for c in $(CLUSTERS); do \
+		echo "== installing Argo CD in k3d-$$c =="; \
+		helm --kube-context "k3d-$$c" upgrade --install argocd argo/argo-cd \
+			--version $(ARGOCD_CHART_VERSION) \
+			--namespace argocd --create-namespace \
+			--values $(REPO_ROOT)/bootstrap/argocd/values.yaml \
+			--wait --timeout 5m; \
+	done
+	@echo
+	@echo "Argo CD is up in both regions."
+	@echo "  UI (region-a): kubectl --context k3d-region-a -n argocd port-forward svc/argocd-server 8090:80"
+	@echo "  URL: http://localhost:8090  user: admin  password: make argocd-password"
+
+argocd-password: ## Print Argo CD initial admin password for both regions
+	@for c in $(CLUSTERS); do \
+		printf "k3d-%-8s " "$$c"; \
+		pw=$$(kubectl --context "k3d-$$c" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true); \
+		echo "$${pw:-(not available - is argocd installed?)}"; \
+	done
+
+root-apps: ## Apply the Argo CD root Application (app-of-apps) in both regions
+	@kubectl --context k3d-region-a apply -f $(REPO_ROOT)/bootstrap/argocd/root-app-region-a.yaml
+	@kubectl --context k3d-region-b apply -f $(REPO_ROOT)/bootstrap/argocd/root-app-region-b.yaml
+	@echo "root apps applied. Watch: kubectl --context k3d-region-a -n argocd get applications -w"

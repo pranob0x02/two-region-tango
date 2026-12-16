@@ -1,0 +1,15 @@
+# Argo CD Helm values (chart argo/argo-cd 10.20.12, app v3.6.6)
+# Lean local-lab configuration: no SSO (dex), no notifications, HTTP behind port-forward.
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+configs:
+  params:
+    server.insecure: true
+
+server:
+  service:
+    type: ClusterIP
