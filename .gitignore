@@ -1,0 +1,4 @@
+.env
+bootstrap/global/garage.toml
+*.log
+.DS_Store

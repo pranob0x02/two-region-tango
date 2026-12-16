@@ -1,0 +1,26 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: region-a
+servers: 1
+agents: 1
+network: tango-net
+options:
+  k3d:
+    wait: true
+    timeout: "120s"
+  k3s:
+    nodeLabels:
+      - label: topology.kubernetes.io/region=region-a
+        nodeFilters:
+          - server:0
+          - agent:0
+      - label: topology.kubernetes.io/zone=region-a-a
+        nodeFilters:
+          - server:0
+      - label: topology.kubernetes.io/zone=region-a-b
+        nodeFilters:
+          - agent:0
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false

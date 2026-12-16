@@ -1,0 +1,36 @@
+name: tango
+
+services:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    container_name: tango-garage
+    restart: unless-stopped
+    command: ["/garage", "-c", "/etc/garage.toml", "server"]
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-data:/var/lib/garage
+    ports:
+      - "127.0.0.1:${GARAGE_ADMIN_PORT:-3903}:3903"
+    networks:
+      - tango-net
+
+  haproxy:
+    image: haproxy:3.2-alpine
+    container_name: tango-haproxy
+    restart: unless-stopped
+    ports:
+      - "${TANGO_HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${TANGO_HAPROXY_STATS_PORT:-8404}:8404"
+    volumes:
+      - ../haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - tango-net
+    depends_on:
+      - garage
+
+networks:
+  tango-net:
+    external: true
+
+volumes:
+  garage-data:
