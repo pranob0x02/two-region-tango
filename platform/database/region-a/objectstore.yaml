@@ -16,6 +16,9 @@ spec:
       secretAccessKey:
         name: garage-creds
         key: ACCESS_SECRET_KEY
+      region:
+        name: garage-creds
+        key: REGION
     wal:
       compression: gzip
   retentionPolicy: "7d"

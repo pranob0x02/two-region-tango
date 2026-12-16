@@ -99,9 +99,12 @@ vault_exec write auth/approle/role/tango-eso \
 echo "== writing secrets to secret/tango/* =="
 access_key="$(get_env GARAGE_S3_ACCESS_KEY_ID)"
 secret_key="$(get_env GARAGE_S3_SECRET_ACCESS_KEY)"
+s3_region="$(get_env GARAGE_S3_REGION)"
+[ -n "$s3_region" ] || s3_region="garage"
 vault_exec kv put secret/tango/garage \
   ACCESS_KEY_ID="$access_key" \
-  ACCESS_SECRET_KEY="$secret_key" >/dev/null
+  ACCESS_SECRET_KEY="$secret_key" \
+  REGION="$s3_region" >/dev/null
 
 # Umami app secrets: generated and owned by Vault (kept if they already exist)
 if vault_exec kv get -field=APP_SECRET secret/tango/umami >/dev/null 2>&1; then
