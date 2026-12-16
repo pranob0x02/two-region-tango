@@ -5,7 +5,7 @@ for a stateful analytics workload (Umami on PostgreSQL), S3-compatible backups
 with point-in-time recovery, SLO-driven validation, and measured RTO/RPO. Runs
 entirely on a laptop for $0.
 
-**Status:** Module 0/7 scaffolded (backbone). Bootstrap not yet executed on host.
+**Status:** Module 0/7 complete — local backbone verified (`make up`, `make status`, `make smoke` green).
 
 ## Architecture
 
@@ -33,7 +33,7 @@ k6 ──> http://umami.tango.local:8080 (HAProxy, primary/backup health checks)
 
 ## Modules
 
-- [x] **M0 Backbone** — Makefile lifecycle, k3d region configs (zones), shared network, HAProxy edge, Garage object store, ADR-0001
+- [x] **M0 Backbone** — Makefile lifecycle, k3d region configs (zones + ingress ports), shared network, HAProxy edge, Garage object store, ADR-0001; verified on WSL (2 clusters, 4 zone-labeled nodes, Garage reachable from a region-a pod, both region ingresses up)
 - [ ] **M1 GitOps + app + DB** — Argo CD per region, Umami + CNPG primary, Garage bucket + CNPG backups
 - [ ] **M2 SLOs + observability + load** — trimmed kube-prometheus-stack, dashboards-as-code, Sloth SLO rules, k6 baseline
 - [ ] **M3 In-region resilience drills** — probes/PDB/HPA hardening, Chaos Mesh drills 02–04
@@ -53,12 +53,17 @@ Prerequisites on the WSL2 host:
 
 ```bash
 make init      # create .env, generate secrets, render bootstrap/global/garage.toml
-make up        # create tango-net, k3d clusters region-a/region-b, start HAProxy + Garage
+make up        # create tango-net, k3d clusters region-a/region-b, wait for both ingresses, start HAProxy + Garage
 make hosts     # add: 127.0.0.1 umami.tango.local  to /etc/hosts (once)
 make status    # clusters, nodes with region/zone labels, containers, network members
 make smoke     # from a region-a pod: reach Garage S3 and region-b Traefik
+make k9s-a     # optional: k9s TUI against region-a (context k3d-region-a)
+make k9s-b     # optional: k9s TUI against region-b (context k3d-region-b)
 make down      # remove everything (clusters, containers, volumes, network)
 ```
+
+k9s picks up both k3d contexts automatically (`:ctx` inside k9s to switch; or open
+two terminals with the targets above).
 
 Expected in M0:
 
@@ -72,12 +77,13 @@ Run `make versions` and paste the output here after the first successful bootstr
 
 | Tool | Version |
 |---|---|
-| docker / compose | TBD |
-| k3d / k3s | TBD |
-| kubectl | TBD |
-| helm | TBD |
-| k6 | TBD |
-| sloth | TBD |
+| docker / compose | 29.9.2 / v5.6.1 |
+| k3d / k3s | v5.9.0 / v1.35.5+k3s1 |
+| kubectl | v1.33.3 |
+| helm | v3.18.4 |
+| openssl | 3.6.1 |
+| k6 | TBD (M2) |
+| sloth | TBD (M2) |
 
 ## Conventions
 
@@ -92,6 +98,7 @@ Run `make versions` and paste the output here after the first successful bootstr
 | Bucket (M1) | `cnpg-backups` |
 | Namespaces (M1+) | `argocd`, `umami`, `database`, `observability`, `chaos-mesh` |
 | Node labels | `topology.kubernetes.io/region=region-{a,b}`, `topology.kubernetes.io/zone=region-{a,b}-{a,b}` |
+| Region ingress debug ports | `127.0.0.1:18080` → region-a Traefik, `127.0.0.1:18081` → region-b Traefik (Host-header routing; also makes `k3d-region-*-serverlb:80` reachable on `tango-net` for HAProxy) |
 
 ## Repository layout
 

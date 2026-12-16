@@ -5,6 +5,13 @@ metadata:
 servers: 1
 agents: 1
 network: tango-net
+ports:
+  - port: "18081:80"
+    nodeFilters:
+      - loadbalancer
+  - port: "18444:443"
+    nodeFilters:
+      - loadbalancer
 options:
   k3d:
     wait: true
