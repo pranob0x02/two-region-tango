@@ -113,6 +113,21 @@ else
   echo "   generated APP_SECRET + TWO_FACTOR_ENCRYPTION_KEY in Vault"
 fi
 
+echo "== ensuring Argo CD admin credentials in secret/tango/argocd =="
+if vault_exec kv get -field=admin_password secret/tango/argocd >/dev/null 2>&1; then
+  echo "   secret/tango/argocd already exists - keeping existing values"
+else
+  argo_pw="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)"
+  argo_hash="$(docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 "" "$argo_pw" | tr -d ':\n' | sed 's/$2y/$2a/')"
+  argo_mtime="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  vault_exec kv put secret/tango/argocd \
+    admin_username=admin \
+    admin_password="$argo_pw" \
+    admin_password_bcrypt="$argo_hash" \
+    admin_password_mtime="$argo_mtime" >/dev/null
+  echo "   generated Argo CD admin password (bcrypt hash stored in Vault)"
+fi
+
 echo "== syncing namespaces + AppRole bootstrap secret into both clusters =="
 role_id="$(vault_exec read -field=role_id auth/approle/role/tango-eso/role-id)"
 secret_id="$(vault_exec write -f -field=secret_id auth/approle/role/tango-eso/secret-id)"

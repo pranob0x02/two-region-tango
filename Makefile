@@ -15,9 +15,10 @@ CLUSTERS := region-a region-b
 INGRESS_PORTS := 18080 18081
 REQUIRED_TOOLS := docker k3d kubectl helm openssl curl jq
 K9S_FLAGS ?= --all-namespaces
+TANGO_KUBECONFIG := $(HOME)/.kube/tango.kubeconfig
 ARGOCD_CHART_VERSION ?= 10.20.12
 
-.PHONY: help check-tools versions init up down status smoke hosts vault-bootstrap vault-login argocd-up argocd-password root-apps k9s-a k9s-b
+.PHONY: help check-tools versions init up down status smoke hosts vault-bootstrap vault-login argocd-up argocd-password root-apps kubeconfig k9s-a k9s-b
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "\nUsage:\n  make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -147,13 +148,28 @@ hosts: ## Show or add the /etc/hosts entry for umami.tango.local
 		echo "or run: echo '127.0.0.1 umami.tango.local' | sudo tee -a /etc/hosts"; \
 	fi
 
-k9s-a: ## Open k9s against region-a (kubeconfig context k3d-region-a)
-	@command -v k9s >/dev/null 2>&1 || { echo "ERROR: k9s not installed"; exit 1; }
-	@k9s --context k3d-region-a $(K9S_FLAGS)
+kubeconfig: ## Write a k3d-only kubeconfig to ~/.kube/tango.kubeconfig (main kubeconfig untouched)
+	@mkdir -p $(dir $(TANGO_KUBECONFIG))
+	@kubectl config view --raw -o json | jq ' \
+		. as $$c \
+		| ($$c.contexts | map(select(.name | test("^k3d-region-")))) as $$ctxs \
+		| ($$ctxs | map(.context.cluster) | unique) as $$cnames \
+		| ($$ctxs | map(.context.user) | unique) as $$unames \
+		| .contexts = $$ctxs \
+		| .clusters = ($$c.clusters | map(select(.name as $$n | $$cnames | index($$n)))) \
+		| .users = ($$c.users | map(select(.name as $$n | $$unames | index($$n)))) \
+		| ."current-context" = "k3d-region-a" \
+	' > $(TANGO_KUBECONFIG)
+	@echo "wrote $(TANGO_KUBECONFIG)"
+	@KUBECONFIG=$(TANGO_KUBECONFIG) kubectl config get-contexts
 
-k9s-b: ## Open k9s against region-b (kubeconfig context k3d-region-b)
+k9s-a: kubeconfig ## Open k9s against region-a (k3d-only kubeconfig)
 	@command -v k9s >/dev/null 2>&1 || { echo "ERROR: k9s not installed"; exit 1; }
-	@k9s --context k3d-region-b $(K9S_FLAGS)
+	@KUBECONFIG=$(TANGO_KUBECONFIG) k9s --context k3d-region-a $(K9S_FLAGS)
+
+k9s-b: kubeconfig ## Open k9s against region-b (k3d-only kubeconfig)
+	@command -v k9s >/dev/null 2>&1 || { echo "ERROR: k9s not installed"; exit 1; }
+	@KUBECONFIG=$(TANGO_KUBECONFIG) k9s --context k3d-region-b $(K9S_FLAGS)
 
 vault-bootstrap: init ## Init/unseal Vault, write secrets, configure AppRole + cluster bootstrap secrets
 	@ENV_FILE='$(ENV_FILE)' bash $(REPO_ROOT)/bootstrap/vault/bootstrap.sh
@@ -163,28 +179,40 @@ vault-login: ## Show Vault UI URL and local login credentials
 	@printf "  username: %s\n" "$$(grep -E '^VAULT_UI_USER=' $(ENV_FILE) | tail -n1 | cut -d= -f2- || echo admin)"
 	@printf "  password: %s\n" "$$(grep -E '^VAULT_UI_PASSWORD=' $(ENV_FILE) | tail -n1 | cut -d= -f2- || echo admin)"
 
-argocd-up: check-tools ## Install/upgrade Argo CD in both regions (Helm bootstrap)
+argocd-up: check-tools ## Install/upgrade Argo CD in both regions (admin password hash comes from Vault)
 	@helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
 	@helm repo update argo >/dev/null
-	@for c in $(CLUSTERS); do \
+	@set -euo pipefail; \
+	TOKEN=$$(grep '^VAULT_ROOT_TOKEN=' $(ENV_FILE) | tail -n1 | cut -d= -f2-); \
+	vx() { docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$$TOKEN" tango-vault vault "$$@"; }; \
+	HASH=$$(vx kv get -field=admin_password_bcrypt secret/tango/argocd 2>/dev/null || true); \
+	MTIME=$$(vx kv get -field=admin_password_mtime secret/tango/argocd 2>/dev/null || true); \
+	if [ -z "$$HASH" ]; then echo "ERROR: Argo CD admin password not found in Vault - run: make vault-bootstrap"; exit 1; fi; \
+	[ -n "$$MTIME" ] || MTIME=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
+	for c in $(CLUSTERS); do \
 		echo "== installing Argo CD in k3d-$$c =="; \
 		helm --kube-context "k3d-$$c" upgrade --install argocd argo/argo-cd \
 			--version $(ARGOCD_CHART_VERSION) \
 			--namespace argocd --create-namespace \
 			--values $(REPO_ROOT)/bootstrap/argocd/values.yaml \
+			--set-string configs.secret.argocdServerAdminPassword="$$HASH" \
+			--set-string configs.secret.argocdServerAdminPasswordMtime="$$MTIME" \
 			--wait --timeout 5m; \
+		kubectl --context "k3d-$$c" -n argocd delete secret argocd-initial-admin-secret --ignore-not-found >/dev/null 2>&1 || true; \
 	done
 	@echo
 	@echo "Argo CD is up in both regions."
 	@echo "  UI (region-a): kubectl --context k3d-region-a -n argocd port-forward svc/argocd-server 8090:80"
 	@echo "  URL: http://localhost:8090  user: admin  password: make argocd-password"
 
-argocd-password: ## Print Argo CD initial admin password for both regions
-	@for c in $(CLUSTERS); do \
-		printf "k3d-%-8s " "$$c"; \
-		pw=$$(kubectl --context "k3d-$$c" -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true); \
-		echo "$${pw:-(not available - is argocd installed?)}"; \
-	done
+argocd-password: ## Print Argo CD admin credentials from Vault (secret/tango/argocd)
+	@set -euo pipefail; \
+	TOKEN=$$(grep '^VAULT_ROOT_TOKEN=' $(ENV_FILE) | tail -n1 | cut -d= -f2-); \
+	vx() { docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN="$$TOKEN" tango-vault vault "$$@"; }; \
+	USER=$$(vx kv get -field=admin_username secret/tango/argocd 2>/dev/null || echo admin); \
+	PW=$$(vx kv get -field=admin_password secret/tango/argocd 2>/dev/null || true); \
+	if [ -z "$$PW" ]; then echo "ERROR: Argo CD admin password not found in Vault - run: make vault-bootstrap"; exit 1; fi; \
+	printf "username: %s\npassword: %s\n" "$$USER" "$$PW"
 
 root-apps: ## Apply the Argo CD root Application (app-of-apps) in both regions
 	@kubectl --context k3d-region-a apply -f $(REPO_ROOT)/bootstrap/argocd/root-app-region-a.yaml

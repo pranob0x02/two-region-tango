@@ -62,6 +62,13 @@ Constraints:
     exist before Vault/ESO can run: `VAULT_*` (unseal key, root token, local UI
     admin user), Garage bootstrap key/bucket (needed by the Garage container
     itself) and random seeds for tunnel/admin endpoints.
+  - **Argo CD admin credentials are Vault-owned**: `secret/tango/argocd` holds
+    `admin_username`, `admin_password`, `admin_password_bcrypt` and
+    `admin_password_mtime`; `make vault-bootstrap` generates them once and
+    `make argocd-up` passes the bcrypt hash from Vault to the Helm release
+    (`configs.secret.argocdServerAdminPassword`). The chart's auto-generated
+    `argocd-initial-admin-secret` is deleted. (Production would use SSO/Dex
+    with a Vault-backed IdP and break-glass creds in Vault.)
   - **Operator-owned secrets stay with their operators**: CNPG's
     `pg-primary-app`, `pg-primary-ca` and pgpass, Barman plugin mTLS
     certificates, cert-manager's own webhook/CA bundles. Mirroring those into

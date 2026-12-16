@@ -58,8 +58,9 @@ make up        # create tango-net, k3d clusters region-a/region-b, wait for both
 make hosts     # add: 127.0.0.1 umami.tango.local  to /etc/hosts (once)
 make status    # clusters, nodes with region/zone labels, containers, network members
 make smoke     # from a region-a pod: reach Garage S3 and region-b Traefik
-make k9s-a     # optional: k9s TUI against region-a (context k3d-region-a)
-make k9s-b     # optional: k9s TUI against region-b (context k3d-region-b)
+make kubeconfig # write ~/.kube/tango.kubeconfig with only the k3d contexts (main kubeconfig untouched)
+make k9s-a     # optional: k9s TUI against region-a using the k3d-only kubeconfig
+make k9s-b     # optional: k9s TUI against region-b using the k3d-only kubeconfig
 make down      # remove everything (clusters, containers, volumes, network)
 ```
 
