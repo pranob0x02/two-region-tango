@@ -18,7 +18,7 @@ K9S_FLAGS ?= --all-namespaces
 TANGO_KUBECONFIG := $(HOME)/.kube/tango.kubeconfig
 ARGOCD_CHART_VERSION ?= 10.20.12
 
-.PHONY: help check-tools versions init up down status smoke hosts vault-bootstrap vault-login argocd-up argocd-password root-apps kubeconfig k9s-a k9s-b
+.PHONY: help check-tools versions init up down status smoke vault-bootstrap vault-login argocd-up argocd-password root-apps kubeconfig k9s-a k9s-b
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "; printf "\nUsage:\n  make <target>\n\nTargets:\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -100,9 +100,9 @@ up: check-tools init ## Create shared network, both k3d clusters, and global con
 	@docker compose --env-file $(ENV_FILE) -f $(COMPOSE_FILE) up -d
 	@echo
 	@echo "done. next steps:"
-	@echo "  1) make hosts   # add umami.tango.local to /etc/hosts (once)"
-	@echo "  2) make status  # verify clusters, node zones, and containers"
-	@echo "  3) make smoke   # verify cross-cluster DNS/reachability from a pod"
+	@echo "  1) make status  # verify clusters, node zones, and containers"
+	@echo "  2) make smoke   # verify cross-cluster DNS/reachability from a pod"
+	@echo "  App (after M1): http://localhost:$$(grep -E '^TANGO_HTTP_PORT=' $(ENV_FILE) | tail -n1 | cut -d= -f2)"
 	@echo "  HAProxy stats: http://127.0.0.1:$$(grep -E '^TANGO_HAPROXY_STATS_PORT=' $(ENV_FILE) | cut -d= -f2)"
 	@echo "  Backends stay DOWN in stats until Umami is deployed (Module 1) - expected."
 
@@ -135,18 +135,7 @@ status: ## Show clusters, node region/zone labels, global containers, network me
 smoke: ## From a region-a pod, verify DNS/reachability to Garage S3 and both region ingresses
 	@echo "== netcheck from k3d-region-a: tango-garage:3900 and region serverlb:80 =="
 	@kubectl --context k3d-region-a run netcheck --rm --attach --restart=Never \
-		--image=curlimages/curl:8.11.1 --command -- sh -c 'code=$$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://tango-garage:3900/ || true); echo "tango-garage:3900 -> HTTP $$code"; [ -n "$$code" ] && [ "$$code" != "000" ] || exit 1; for r in region-a region-b; do code=$$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: umami.tango.local" http://k3d-$$r-serverlb/ || true); echo "k3d-$$r-serverlb:80 -> HTTP $$code"; [ -n "$$code" ] && [ "$$code" != "000" ] || exit 1; done; echo NETCHECK_OK'
-
-hosts: ## Show or add the /etc/hosts entry for umami.tango.local
-	@if grep -q 'umami.tango.local' /etc/hosts; then \
-		echo "/etc/hosts already has:"; grep 'umami.tango.local' /etc/hosts; \
-	else \
-		echo "Add this line to /etc/hosts:"; \
-		echo; \
-		echo "  127.0.0.1 umami.tango.local"; \
-		echo; \
-		echo "or run: echo '127.0.0.1 umami.tango.local' | sudo tee -a /etc/hosts"; \
-	fi
+		--image=curlimages/curl:8.11.1 --command -- sh -c 'code=$$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://tango-garage:3900/ || true); echo "tango-garage:3900 -> HTTP $$code"; [ -n "$$code" ] && [ "$$code" != "000" ] || exit 1; for r in region-a region-b; do code=$$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: localhost" http://k3d-$$r-serverlb/ || true); echo "k3d-$$r-serverlb:80 -> HTTP $$code"; [ -n "$$code" ] && [ "$$code" != "000" ] || exit 1; done; echo NETCHECK_OK'
 
 kubeconfig: ## Write a k3d-only kubeconfig to ~/.kube/tango.kubeconfig (main kubeconfig untouched)
 	@mkdir -p $(dir $(TANGO_KUBECONFIG))

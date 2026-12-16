@@ -10,7 +10,7 @@ entirely on a laptop for $0.
 ## Architecture
 
 ```
-k6 ──> http://umami.tango.local:8080 (HAProxy, primary/backup health checks)
+k6 ──> http://localhost:8080 (HAProxy, primary/backup health checks)
             ├──> region-a (k3d) ─ Traefik ─ Umami + CNPG primary ──┐
             └──> region-b (k3d) ─ Traefik ─ Umami(0 replicas) + CNPG replica ──┴─ WAL + backups → Garage (S3 API)
 ```
@@ -19,7 +19,7 @@ k6 ──> http://umami.tango.local:8080 (HAProxy, primary/backup health checks)
 |---|---|---|
 | Local regions | k3d (k3s in Docker) | `region-a`, `region-b`; 1 server + 1 agent each; zone-labeled nodes |
 | Shared network | Docker network `tango-net` | clusters, HAProxy, Garage, Vault |
-| Region ingress | k3d bundled Traefik | host routing for `umami.tango.local` |
+| Region ingress | k3d bundled Traefik | catch-all Ingress for Umami (no `/etc/hosts` needed; `http://localhost:8080`) |
 | Global edge | HAProxy 3.2 | active-passive; `region-a` primary, `region-b` backup; HTTP health checks |
 | Application | Umami 3.5.1 (`umamisoftware/umami:3.5.1`) | stateless analytics app on Postgres; auto-runs DB migrations at startup; ingest via `POST /api/collect` |
 | Database | CloudNativePG 1.31 (chart 0.30.0) | primary `pg-primary` in `region-a`, streaming replica cluster in `region-b` (M5) |
@@ -55,7 +55,6 @@ Prerequisites on the WSL2 host:
 ```bash
 make init      # create .env, generate secrets, render bootstrap/global/garage.toml
 make up        # create tango-net, k3d clusters region-a/region-b, wait for both ingresses, start HAProxy + Garage
-make hosts     # add: 127.0.0.1 umami.tango.local  to /etc/hosts (once)
 make status    # clusters, nodes with region/zone labels, containers, network members
 make smoke     # from a region-a pod: reach Garage S3 and region-b Traefik
 make kubeconfig # write ~/.kube/tango.kubeconfig with only the k3d contexts (main kubeconfig untouched)
@@ -94,7 +93,7 @@ Run `make versions` and paste the output here after the first successful bootstr
 | k3d clusters / contexts | `region-a`, `region-b` / `k3d-region-a`, `k3d-region-b` |
 | Shared Docker network | `tango-net` |
 | Global containers | `tango-haproxy`, `tango-garage`, `tango-vault` |
-| App hostname | `umami.tango.local` (host port `${TANGO_HTTP_PORT:-8080}`) |
+| App URL | `http://localhost:${TANGO_HTTP_PORT:-8080}` (catch-all ingress; no hosts file edit) |
 | HAProxy stats | `http://127.0.0.1:${TANGO_HAPROXY_STATS_PORT:-8404}` |
 | Garage S3 endpoint (in-network) | `http://tango-garage:3900`, region `garage`; UI `http://127.0.0.1:3903` |
 | Vault endpoint (in-network / host) | `http://tango-vault:8200` / `http://127.0.0.1:8200` (UI + API, root token in `.env`) |

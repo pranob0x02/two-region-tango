@@ -76,7 +76,7 @@ Constraints:
     lifecycle.
 - **Certificates / CA (staged as M1b, right after M1 core is verified)**:
   Vault PKI secrets engine (`pki/`) acts as the lab internal CA and issues the
-  leaf certificate for `umami.tango.local`; cert-manager (already installed for
+  leaf certificate for `localhost` (the lab app URL); cert-manager (already installed for
   the Barman plugin) uses a Vault `ClusterIssuer` with its own AppRole/policy to
   obtain the certificate; Traefik serves TLS for the Umami ingress. Static
   private keys/certs are never committed to Git; operator-generated certs stay

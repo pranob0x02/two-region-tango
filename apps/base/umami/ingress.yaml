@@ -8,8 +8,9 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: umami.tango.local
-      http:
+    # No host rule: matches any Host header, so http://localhost:8080 works
+    # without any /etc/hosts entries.
+    - http:
         paths:
           - path: /
             pathType: Prefix
